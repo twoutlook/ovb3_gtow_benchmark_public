@@ -620,11 +620,11 @@ function renderLobby() {
     u.playing.length ? u.playing.join("；") : "在線上，沒有在玩", u.games]));
 }
 
-async function minutes(a, b) {  // wall-clock minutes between two "YYYY-MM-DD HH:MM:SS" stamps, pauses included
+function minutes(a, b) {  // wall-clock minutes between two "YYYY-MM-DD HH:MM:SS" stamps, pauses included
   const d = (new Date(b.replace(" ", "T")) - new Date(a.replace(" ", "T"))) / 60000;
   return isFinite(d) ? d.toFixed(1) : "";
 }
-function loadBoard() {
+async function loadBoard() {
   const first = loadBoard.asked === undefined;
   let data = await get("/api/leaderboard" + ($("boardTests").checked ? "?tests=1" : ""));
   if (first && !data.real_games && !$("boardTests").checked) {  // nobody real has finished a game yet: show the test accounts
