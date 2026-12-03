@@ -13,9 +13,11 @@ The agent is stateless: everything is derived from the game state it is handed.
 """
 
 import asyncio
+import json
 import random
 import re
 from itertools import combinations
+from pathlib import Path
 
 from models import ActRequest, GameServiceResponse
 from solver_client import SolverClient
@@ -267,17 +269,100 @@ class Hand:
         return self.pot_prev + self.bets[0] + self.bets[1]
 
 
+# --------------------------------------------------------------------------- solved preflop
+
+class PreflopBook:
+    """Solved preflop strategy (written by preflop_solve.save_strategy).
+
+    `nodes` maps a tree path such as "/r250/r1000" to {label: 169 probabilities}; "" is the
+    small blind's first decision. Labels: f, c, k, limp, r<raise-to>, allin. The player to act
+    alternates along the path, small blind first.
+    """
+
+    BAND = (0.7, 1.5)  # a real raise is read as the tree's raise only inside this size ratio
+
+    def __init__(self, file):
+        data = json.loads(Path(file).read_text())
+        self.index = {c: i for i, c in enumerate(data["classes"])}
+        self.nodes = data["nodes"]
+
+    def walk(self, hand: "Hand"):
+        """Map the preflop history onto the tree: (path, scale, steps), or None when it leaves the tree.
+
+        scale = last real raise / the tree's raise, used to size our own next raise.
+        steps = [(actor, path, label)] for every preflop action.
+        """
+        path, scale, steps = "", 1.0, []
+        for street, actor, kind, amount, *_ in hand.events:
+            if street != 0:
+                break
+            node = self.nodes.get(path)
+            if node is None:
+                return None
+            if kind == "b":
+                label = next((x for x in node if x == "allin" or x[0] == "r"), None)
+                if label is None:
+                    return None
+                target = hand.starting_stack if label == "allin" else float(label[1:]) * scale
+                if not self.BAND[0] <= amount / target <= self.BAND[1]:
+                    return None
+                if label != "allin":
+                    scale = amount / float(label[1:])
+            elif kind == "c":
+                label = "limp" if "limp" in node else "c"
+            else:
+                label = kind
+            if label not in node:
+                return None
+            steps.append((actor, path, label))
+            path = f"{path}/{label}"
+        return path, scale, steps
+
+    def choose(self, hand: "Hand", cls: str, rng: random.Random):
+        """(label, scale) sampled from the strategy at the current node, or None off the tree."""
+        found = self.walk(hand)
+        if found is None:
+            return None
+        path, scale, _ = found
+        node = self.nodes.get(path)
+        if node is None:
+            return None
+        i = self.index[cls]
+        labels = list(node)
+        probs = [max(0.0, node[x][i]) for x in labels]
+        probs = [0.0 if q < 0.03 else q for q in probs]  # drop solver noise
+        if sum(probs) <= 0:
+            return None
+        return rng.choices(labels, probs)[0], scale
+
+    def range(self, hand: "Hand", player: int, floor: float = 0.02):
+        """Per-combo weights of `player` after the preflop action, or None off the tree."""
+        found = self.walk(hand)
+        if found is None:
+            return None
+        reach = [1.0] * len(self.index)
+        for actor, path, label in found[2]:
+            if actor == player:
+                reach = [r * q for r, q in zip(reach, self.nodes[path][label])]
+        top = max(reach)
+        if top <= 0:
+            return None
+        return [max(reach[self.index[c]] / top, floor) for c in COMBO_CLASS]
+
+
 # --------------------------------------------------------------------------- agent
 
 
 class Ovb3Agent:
     _shared_solver: SolverClient | None = None
 
-    def __init__(self, samples: int = 900, seed: int | None = None, use_solver: bool = True):
+    def __init__(self, samples: int = 900, seed: int | None = None, use_solver: bool = True, preflop: str | None = None):
+        """`preflop`: path of a solved preflop strategy file; without it the built-in charts are used."""
         self._samples = samples
         self._rng = random.Random(seed)
         self._solver = None
-        self.stats = {"solved": 0, "solver_errors": 0, "solve_ms": 0, "last_error": None}
+        self._book = PreflopBook(preflop) if preflop else None
+        self.stats = {"solved": 0, "solver_errors": 0, "solve_ms": 0, "last_error": None, "book": 0, "book_miss": 0}
         if use_solver:
             if Ovb3Agent._shared_solver is None:
                 Ovb3Agent._shared_solver = SolverClient()
@@ -318,6 +403,22 @@ class Ovb3Agent:
     def _preflop(self, ctx: "_Context") -> ActRequest:
         cls = hand_class(*ctx.hole)
         rng = self._rng
+        if self._book is not None:
+            picked = self._book.choose(ctx.hand, cls, rng)
+            if picked is None:
+                self.stats["book_miss"] += 1  # history left the solved tree: charts below
+            else:
+                self.stats["book"] += 1
+                label, scale = picked
+                if label == "f":
+                    return ctx.fold()
+                if label == "k":
+                    return ctx.check()
+                if label in ("c", "limp"):
+                    return ctx.call()
+                if label == "allin":
+                    return ctx.raise_to(ctx.max_raise) if ctx.can_raise else ctx.call()
+                return ctx.raise_to(round(float(label[1:]) * scale / 50) * 50)
         raises = sum(1 for e in ctx.hand.events if e[2] == "b")
         facing = ctx.opp_bet  # opponent's cumulative preflop bet
         price = ctx.to_call / (ctx.pot + ctx.to_call) if ctx.to_call > 0 else 0.0
@@ -393,8 +494,11 @@ class Ovb3Agent:
             return ctx.fold()
         return stack_off()
 
-    @staticmethod
-    def _preflop_range(hand: Hand, opp: int) -> list[float]:
+    def _preflop_range(self, hand: Hand, opp: int) -> list[float]:
+        if self._book is not None:
+            solved = self._book.range(hand, opp)
+            if solved is not None:
+                return solved
         pre = [e for e in hand.events if e[0] == 0]
         opp_raises = sum(1 for e in pre if e[1] == opp and e[2] == "b")
         my_raises = sum(1 for e in pre if e[1] != opp and e[2] == "b")

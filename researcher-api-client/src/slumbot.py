@@ -120,9 +120,9 @@ def summary(values: list[float]) -> str:
     return f"{mean:+.1f} bb/100 (+/- {1.96 * std / n**0.5:.1f})"
 
 
-async def run(hands: int = 200, solver: bool = True, tag: str = "", seed: int | None = None):
+async def run(hands: int = 200, solver: bool = True, tag: str = "", seed: int | None = None, preflop: str = ""):
     tag = tag or ("v2" if solver else "v1")
-    agent = Ovb3Agent(seed=seed, use_solver=solver)
+    agent = Ovb3Agent(seed=seed, use_solver=solver, preflop=preflop or None)
     RESULTS.mkdir(exist_ok=True)
     path = RESULTS / f"slumbot_{tag}.csv"
     new = not path.exists()
