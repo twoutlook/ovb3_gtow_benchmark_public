@@ -210,7 +210,7 @@ class Db:
         for r in bots:
             r["rate"] = r["total"] / r["hands"]
         games = self._all(
-            f"SELECT g.id, u.name, u.is_test, g.agent, g.hands, g.total, g.finished FROM games g JOIN users u ON u.id = g.user_id "
+            f"SELECT g.id, u.name, u.is_test, g.agent, g.hands, g.total, g.started, g.finished FROM games g JOIN users u ON u.id = g.user_id "
             f"WHERE g.status = 'finished' {keep} ORDER BY g.total DESC LIMIT 50")
         real = self._all("SELECT COUNT(*) AS n FROM games g JOIN users u ON u.id = g.user_id WHERE g.status = 'finished' AND u.is_test = 0")[0]["n"]
         return {"users": users, "bots": bots, "games": games, "real_games": real}

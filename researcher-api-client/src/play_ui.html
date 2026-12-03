@@ -620,7 +620,11 @@ function renderLobby() {
     u.playing.length ? u.playing.join("；") : "在線上，沒有在玩", u.games]));
 }
 
-async function loadBoard() {
+async function minutes(a, b) {  // wall-clock minutes between two "YYYY-MM-DD HH:MM:SS" stamps, pauses included
+  const d = (new Date(b.replace(" ", "T")) - new Date(a.replace(" ", "T"))) / 60000;
+  return isFinite(d) ? d.toFixed(1) : "";
+}
+function loadBoard() {
   const first = loadBoard.asked === undefined;
   let data = await get("/api/leaderboard" + ($("boardTests").checked ? "?tests=1" : ""));
   if (first && !data.real_games && !$("boardTests").checked) {  // nobody real has finished a game yet: show the test accounts
@@ -632,8 +636,8 @@ async function loadBoard() {
     [i + 1, u.name + (u.is_test ? "　測試帳號" : ""), u.games, u.hands, colored(u.total, signed(u.total)), rate(u), signed(u.best), signed(u.worst)]));
   rows($("boardBots"), ["版本", "局數", "手數", "累計輸贏", "bb/100"], data.bots.map(b =>
     ["ovb3 " + b.agent, b.games, b.hands, colored(b.total, signed(b.total)), rate(b)]));
-  rows($("boardGames"), ["名次", "玩家", "對手", "手數", "輸贏", "bb/100", "結束時間"], data.games.map((g, i) =>
-    [i + 1, g.name + (g.is_test ? "　測試帳號" : ""), "ovb3 " + g.agent, g.hands, colored(g.total, signed(g.total)), signed1(g.total / g.hands), g.finished]));
+  rows($("boardGames"), ["名次", "玩家", "對手", "手數", "輸贏", "bb/100", "開始時間", "結束時間", "歷時（分）"], data.games.map((g, i) =>
+    [i + 1, g.name + (g.is_test ? "　測試帳號" : ""), "ovb3 " + g.agent, g.hands, colored(g.total, signed(g.total)), signed1(g.total / g.hands), g.started, g.finished, minutes(g.started, g.finished)]));
 }
 
 $("bLogout").onclick = async () => { absorb(await post("/api/logout")); show("play"); };
