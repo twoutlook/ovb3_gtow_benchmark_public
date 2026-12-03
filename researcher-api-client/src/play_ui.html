@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>和 ovb3 對打</title>
+<style>
+  :root { --bg:#12161c; --panel:#1b222b; --line:#2c3642; --text:#e8edf2; --dim:#93a1b0; --felt:#1f5d4a; --felt2:#174738;
+          --gold:#e6b450; --red:#e5484d; --blue:#4c9aff; --green:#3fb37f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI","Microsoft JhengHei",system-ui,sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:8px 20px; align-items:baseline; padding:14px 22px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:18px; margin:0; }
+  header .sub { color:var(--dim); font-size:13px; }
+  main.view { display:none; } main {  grid-template-columns:minmax(0,1fr) 340px; gap:18px; padding:18px 22px; max-width:1280px; margin:0 auto; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  .table { background:radial-gradient(ellipse at center,var(--felt),var(--felt2)); border:1px solid #2b7a62; border-radius:28px; padding:22px; min-height:440px;
+           display:flex; flex-direction:column; justify-content:space-between; gap:14px; }
+  .seat { display:flex; flex-wrap:wrap; align-items:center; gap:14px; }
+  .who { min-width:150px; }
+  .who b { font-size:16px; }
+  .pos { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:10px; background:#0006; font-size:12px; color:var(--gold); }
+  .stack { color:#d7e6df; font-size:13px; font-variant-numeric:tabular-nums; }
+  .cards { display:flex; gap:6px; }
+  .card { width:52px; height:72px; border-radius:7px; background:#f6f3ea; color:#16191d; display:flex; flex-direction:column; align-items:center; justify-content:center;
+          font-weight:700; font-size:22px; line-height:1; box-shadow:0 2px 5px #0007; }
+  .card small { font-size:20px; margin-top:3px; }
+  .card.s { color:#16191d; } .card.h { color:#d1242f; } .card.d { color:#1f6feb; } .card.c { color:#1a7f37; }
+  .card.back { background:repeating-linear-gradient(45deg,#33506e,#33506e 6px,#2a4460 6px,#2a4460 12px); }
+  .card.empty { background:#0003; box-shadow:none; border:1px dashed #ffffff33; }
+  .bet { padding:3px 12px; border-radius:14px; background:#0007; color:var(--gold); font-variant-numeric:tabular-nums; }
+  .middle { text-align:center; }
+  .middle .cards { justify-content:center; margin-bottom:10px; }
+  .pot { font-size:17px; font-variant-numeric:tabular-nums; }
+  .pot span { color:#cfe3da; font-size:13px; margin-left:6px; }
+  .banner { margin-top:8px; font-size:16px; font-weight:600; min-height:24px; }
+  .banner.win { color:#8ff0bd; } .banner.lose { color:#ffaaa8; }
+  .actions { margin-top:14px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .row + .row { margin-top:10px; }
+  button { font:inherit; color:var(--text); background:#2a3441; border:1px solid #3b4756; border-radius:9px; padding:9px 16px; cursor:pointer; }
+  button:hover:not(:disabled) { background:#344152; }
+  button:disabled { opacity:.38; cursor:default; }
+  button.fold { border-color:#7a3236; } button.call { border-color:#2f6fbf; } button.raise { border-color:#a97f2c; }
+  button.primary { background:var(--green); border-color:var(--green); color:#06231a; font-weight:600; }
+  button.small { padding:5px 10px; font-size:13px; }
+  kbd { font:11px monospace; color:var(--dim); margin-left:6px; }
+  input[type=number] { font:inherit; width:110px; padding:8px; border-radius:8px; border:1px solid #3b4756; background:#111820; color:var(--text); }
+  input[type=range] { flex:1; min-width:140px; }
+  .thinking { color:var(--gold); }
+  .error { color:#ffaaa8; margin-top:8px; min-height:20px; font-size:13px; }
+  aside section { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin-bottom:14px; }
+  aside h2 { font-size:14px; margin:0 0 8px; color:var(--dim); font-weight:600; }
+  .stat { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
+  .stat b.pos-n { color:#8ff0bd; } .stat b.neg-n { color:#ffaaa8; }
+  .log { max-height:250px; overflow:auto; font-size:13px; }
+  .log .st { color:var(--gold); margin-top:6px; font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+  .log .me { color:#bcd7ff; } .log .bot { color:#f1d9a6; } .log i { color:var(--dim); font-style:normal; font-size:12px; }
+  ul { margin:0; padding-left:18px; } li { margin:3px 0; font-size:13px; color:#cfd8e1; }
+  a.dl { color:var(--text); background:#2a3441; border:1px solid #3b4756; border-radius:8px; padding:5px 10px; font-size:13px; text-decoration:none; }
+  a.dl:hover { background:#344152; }
+  .hist { margin-top:10px; max-height:260px; overflow:auto; font-size:13px; }
+  .hist summary { cursor:pointer; padding:2px 0; font-variant-numeric:tabular-nums; }
+  .hist summary .w { color:#8ff0bd; } .hist summary .l { color:#ffaaa8; }
+  .hist pre { margin:4px 0 8px; padding:8px; background:#111820; border-radius:8px; white-space:pre-wrap; font:12px/1.5 Consolas,monospace; color:#cfd8e1; }
+  nav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-left:auto; }
+  nav button.on { background:var(--green); border-color:var(--green); color:#06231a; }
+  nav .me { color:var(--dim); font-size:13px; margin:0 6px; }
+  .view { display:none; padding:18px 22px; max-width:1280px; margin:0 auto; }
+  .card-box { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px 18px; margin-bottom:14px; }
+  .card-box h2 { font-size:15px; margin:0 0 10px; }
+  .auth { max-width:420px; margin:30px auto; }
+  .auth label { display:block; font-size:13px; color:var(--dim); margin:10px 0 4px; }
+  .auth input, textarea, select { font:inherit; width:100%; padding:8px; border-radius:8px; border:1px solid #3b4756; background:#111820; color:var(--text); }
+  textarea { min-height:70px; resize:vertical; }
+  table.t { border-collapse:collapse; width:100%; font-size:13px; }
+  table.t th, table.t td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  table.t th { color:var(--dim); font-weight:500; }
+  .hand-item { border-bottom:1px solid var(--line); padding:8px 0; }
+  .hand-item summary { cursor:pointer; font-variant-numeric:tabular-nums; }
+  .hand-item pre { margin:6px 0; padding:10px; background:#111820; border-radius:8px; white-space:pre-wrap; font:12px/1.5 Consolas,monospace; color:#cfd8e1; }
+  .w { color:#8ff0bd; } .l { color:#ffaaa8; } .muted { color:var(--dim); font-size:13px; }
+  .seatbar { font-size:13px; color:var(--dim); margin-bottom:10px; }
+  .seatbar b { color:var(--text); }
+  .watch-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:14px; }
+  label.opt { display:flex; gap:8px; align-items:center; font-size:13px; color:var(--dim); margin-top:8px; }
+  .bar { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; font-size:13px; color:var(--dim); margin-bottom:8px; }
+  .bar b { color:var(--text); font-variant-numeric:tabular-nums; } .bar b.w { color:#8ff0bd; } .bar b.l { color:#ffaaa8; }
+  .bar label.opt { margin:0; } .bar select { width:auto; padding:4px 8px; }
+  .chip { padding:3px 10px; border-radius:12px; background:#232c37; border:1px solid var(--line); color:var(--text); }
+  .chip.you { border-color:var(--green); }
+  .grid { display:grid; gap:12px; grid-template-columns:1fr; --cw:52px; --ch:72px; --cf:22px; }
+  .grid.n1 { max-width:820px; }
+  .grid.n2, .grid.n3, .grid.n4 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .grid.n3, .grid.n4 { --cw:38px; --ch:52px; --cf:17px; }
+  .grid.n2 { --cw:46px; --ch:64px; --cf:20px; }
+  @media (max-width:900px) { .grid.n2, .grid.n3, .grid.n4 { grid-template-columns:1fr; } }
+  .tile { background:var(--panel); border:2px solid var(--line); border-radius:14px; padding:8px 10px 10px; }
+  .tile.wait { border-color:var(--green); box-shadow:0 0 14px #3fb37f55; }
+  .tile.focus { outline:2px solid var(--gold); outline-offset:2px; }
+  .thead { display:flex; gap:6px; align-items:center; font-size:13px; color:var(--dim); margin-bottom:6px; }
+  .thead b { color:var(--text); } .thead .grow { flex:1; } .thead b.w { color:#8ff0bd; } .thead b.l { color:#ffaaa8; }
+  .felt { background:radial-gradient(ellipse at center,var(--felt),var(--felt2)); border:1px solid #2b7a62; border-radius:18px; padding:10px 14px;
+          display:flex; flex-direction:column; gap:8px; }
+  .felt .who { min-width:120px; } .felt .who b { font-size:14px; }
+  .grid .card { width:var(--cw); height:var(--ch); font-size:var(--cf); } .grid .card small { font-size:calc(var(--cf) - 2px); margin-top:2px; }
+  .felt .middle .cards { margin-bottom:4px; } .felt .pot { font-size:14px; }
+  .status { min-height:22px; margin:6px 0; font-weight:600; font-size:14px; }
+  .status.win { color:#8ff0bd; } .status.lose { color:#ffaaa8; } .status.turn { color:var(--gold); } .status.think { color:var(--dim); font-weight:400; }
+  .tile .acts button { padding:7px 12px; } .tile .acts input { width:90px; padding:6px; }
+  .tile .presets { margin-top:6px; } .tile .presets button { padding:3px 8px; font-size:12px; }
+  .terr { color:#ffaaa8; font-size:12px; min-height:0; }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; margin-top:6px; }
+  .cols summary { cursor:pointer; color:var(--dim); font-size:14px; } .cols .card-box { margin:0; }
+  h3 { font-size:14px; color:var(--dim); margin:16px 0 6px; font-weight:600; }
+  kbd { border:1px solid var(--line); border-radius:4px; padding:0 4px; margin:0 1px; }
+  #view-play { max-width:1560px; padding-top:10px; } #error { min-height:0; margin:0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>和 ovb3 對打</h1>
+  <span class="sub" id="version"></span>
+  <nav>
+    <button class="small" data-view="play">對打</button>
+    <button class="small" data-view="lobby">大廳</button>
+    <button class="small" data-view="board">排行榜</button>
+    <button class="small" data-view="hands">我的牌譜</button>
+    <button class="small" data-view="watch">觀戰</button>
+    <button class="small" data-view="admin" id="navAdmin" hidden>管理</button>
+    <span class="me" id="meName"></span>
+    <button class="small" id="bLogout" hidden>登出</button>
+    <button class="small" id="bLogin" data-view="auth">登入 / 註冊</button>
+  </nav>
+</header>
+<p class="muted" id="intro" style="padding:8px 22px 0;max-width:1280px;margin:0 auto">規則同 GTO Wizard AI Benchmark：HUNL、盲注 50/100、每手籌碼重置為 20,000（200bb）。不會連到 GTO Wizard，不影響排行榜。登入後每一手都會記錄在這台主機上。本程式為自由軟體（AGPL-3.0-or-later），<a href="https://github.com/twoutlook/ovb3" target="_blank" rel="noopener" style="color:inherit">原始碼在此</a>。</p>
+
+<div class="view" id="view-auth">
+  <div class="card-box auth">
+    <h2 id="authTitle">登入</h2>
+    <label>Email</label><input id="aEmail" type="email" autocomplete="username">
+    <div id="regOnly" hidden>
+      <label>顯示名稱</label><input id="aName" maxlength="40">
+      <label>邀請碼（向管理者索取）</label><input id="aInvite" autocomplete="off">
+    </div>
+    <label>密碼（至少 8 個字元）</label><input id="aPass" type="password" autocomplete="current-password">
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="aSubmit">登入</button>
+      <button class="small" id="aSwitch">還沒有帳號？註冊</button>
+    </div>
+    <div class="error" id="aError"></div>
+    <p class="muted">不登入也可以按上方「觀戰」。帳號只存在這台主機，請不要使用你在其他網站用的密碼。</p>
+  </div>
+</div>
+
+<div class="view" id="view-hands">
+  <div class="card-box">
+    <h2>我的牌譜</h2>
+    <div class="row"><a class="dl" href="/api/export.txt">下載文字檔</a><a class="dl" href="/api/export.json">下載 JSON</a>
+      <label class="opt" id="allBox" hidden style="margin:0"><input type="checkbox" id="allHands"> 顯示所有人的牌譜</label></div>
+    <div id="handList" style="margin-top:10px"></div>
+  </div>
+</div>
+
+<div class="view" id="view-watch">
+  <div class="card-box"><h2>觀戰</h2><p class="muted" id="watchInfo"></p><div class="watch-grid" id="watchGrid"></div></div>
+</div>
+
+<div class="view" id="view-admin">
+  <div class="card-box"><h2>使用者</h2><p class="muted" id="adminInfo"></p><div style="overflow:auto"><table class="t" id="adminTable"></table></div>
+    <div class="row" style="margin-top:12px"><a class="dl" href="/api/export.txt?all=1">下載所有人的牌譜（文字）</a><a class="dl" href="/api/export.json?all=1">下載所有人的牌譜（JSON）</a>
+      <button class="small" id="bPurge">刪除所有測試帳號的資料</button></div></div>
+</div>
+
+<div class="view" id="view-play">
+  <div class="bar">
+    <span>我的累計 <b id="sHands">0</b> 手</span>
+    <span>輸贏 <b id="sTotal">0</b></span>
+    <span>bb/100 <b id="sRate">–</b></span>
+    <label class="opt"><input type="checkbox" id="autoDeal"> 自動發下一手</label>
+    <label class="opt"><input type="checkbox" id="autoFocus" checked> 自動跳到輪到我的桌</label>
+    <label class="opt"><input type="checkbox" id="reveal"> 蓋牌後也顯示 ovb3 的手牌</label>
+  </div>
+  <div class="bar" id="slotbar"></div>
+  <div class="bar" id="pausedbar" hidden></div>
+  <div class="error" id="error"></div>
+  <div class="grid n1" id="grid"></div>
+  <p class="muted" id="emptyHint"></p>
+  <p class="muted">鍵盤：<kbd>F</kbd> Fold　<kbd>C</kbd> Check / Call　<kbd>R</kbd> Bet / Raise　<kbd>N</kbd> 發下一手　<kbd>1</kbd>–<kbd>4</kbd> 切到那一桌　<kbd>Tab</kbd> 下一個輪到我的桌　<kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>A</kbd> 下注 33% / 50% / 75% / pot / all-in</p>
+  <div class="cols">
+    <details class="card-box" open><summary>目前這一桌的動作</summary><div class="log" id="log"></div></details>
+    <details class="card-box"><summary>最近的牌譜</summary>
+      <div class="row" style="margin-top:8px"><a class="dl" href="/api/export.txt">下載文字檔</a><a class="dl" href="/api/export.json">下載 JSON</a></div>
+      <div class="hist" id="hist"></div></details>
+    <details class="card-box"><summary>規則重點</summary>
+      <ul>
+        <li>一對一 No-Limit Hold'em，small blind 50、big blind 100。</li>
+        <li>每手開始雙方籌碼都重置為 20,000（200bb），輸贏不帶到下一手。</li>
+        <li>每手輪流換位。small blind 就是 button：preflop 先動作，flop 之後後動作。</li>
+        <li>下注金額是「這一輪累計下到多少」（raise to），不是加多少。</li>
+        <li>一局是 <span class="tgt">100</span> 手。入座就開一局，打完才會上排行榜。</li>
+        <li>中途離開或 10 分鐘沒動作：進行中的那一手算你蓋牌，這一局可以之後繼續。</li>
+        <li>這裡顯示的是未修正的實際輸贏，波動比正式排名用的 AIVAT 大很多。</li>
+      </ul></details>
+  </div>
+</div>
+
+<div class="view" id="view-lobby">
+  <div class="card-box"><h2>位子</h2><div style="overflow:auto"><table class="t" id="lobbySlots"></table></div></div>
+  <div class="card-box"><h2>線上的人</h2><div style="overflow:auto"><table class="t" id="lobbyUsers"></table></div></div>
+</div>
+
+<div class="view" id="view-board">
+  <div class="card-box">
+    <h2>排行榜</h2>
+    <p class="muted">只計算打完的局（一局 <span class="tgt">100</span> 手）。一局的樣本很小，單靠運氣就會差到大約 ±100 bb/100，所以這個榜是看熱鬧用的，不能代表實力。</p>
+    <label class="opt"><input type="checkbox" id="boardTests"> 包含測試帳號</label>
+    <h3>玩家</h3><div style="overflow:auto"><table class="t" id="boardUsers"></table></div>
+    <h3>ovb3 各版本（對上面這些玩家的合計）</h3><div style="overflow:auto"><table class="t" id="boardBots"></table></div>
+    <h3>單局排名（前 50）</h3><div style="overflow:auto"><table class="t" id="boardGames"></table></div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const SUIT = { s: "♠", h: "♥", d: "♦", c: "♣" };
+const ZH = { preflop: "Preflop", flop: "Flop", turn: "Turn", river: "River" };
+let S = null, boot = null, busy = false, view = "play", registering = false, watchTimer = null;
+
+function show(v) {
+  if ((v === "hands" || v === "admin") && !(S && S.me)) v = "auth";
+  view = v;
+  document.querySelectorAll(".view").forEach(e => e.style.display = "none");
+  $("view-" + v).style.display = "block";
+  document.querySelectorAll("nav button[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === v));
+  clearInterval(watchTimer);
+  if (v === "watch") { loadWatch(); watchTimer = setInterval(loadWatch, 3000); }
+  if (v === "hands") loadHands();
+  if (v === "admin") loadAdmin();
+  if (v === "board") loadBoard();
+  if (v === "lobby" || v === "play") refresh(false);
+}
+async function get(path) { const r = await fetch(path); return r.json(); }
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  return r.json();
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+const signed = w => (w > 0 ? "+" : "") + fmt(w);
+
+async function submitAuth() {
+  $("aError").textContent = "";
+  const body = { email: $("aEmail").value, password: $("aPass").value, name: $("aName").value, invite: $("aInvite").value };
+  const data = await post(registering ? "/api/register" : "/api/login", body);
+  if (data.error) { $("aError").textContent = data.error; return; }
+  $("aPass").value = ""; absorb(data); show("play");
+}
+function setRegistering(on) {
+  registering = on;
+  $("regOnly").hidden = !on; $("authTitle").textContent = on ? "註冊" : "登入";
+  $("aSubmit").textContent = on ? "註冊" : "登入"; $("aSwitch").textContent = on ? "已經有帳號？登入" : "還沒有帳號？註冊";
+  $("aPass").autocomplete = on ? "new-password" : "current-password";
+}
+
+async function loadHands() {
+  const all = $("allHands").checked ? "?all=1" : "";
+  const data = await get("/api/hands" + all);
+  const box = $("handList"); box.textContent = "";
+  if (data.error) { box.textContent = data.error; return; }
+  if (!data.hands.length) box.textContent = "還沒有打完的手。";
+  for (const h of data.hands) {
+    const d = el("details", "hand-item"), sum = el("summary");
+    sum.append(`第 ${h.no} 手　${h.time}　${all ? h.player + "　" : ""}`, el("span", h.winnings > 0 ? "w" : h.winnings < 0 ? "l" : "", signed(h.winnings)),
+               h.notes.length ? `　評語 ${h.notes.length} 則` : "");
+    d.append(sum, el("pre", "", h.text));
+    const street = el("select"); for (const x of ["preflop", "flop", "turn", "river"]) street.append(new Option(x, x));
+    const rep = el("select"); for (const [v, t] of [["unsure", "能否重複利用：不確定"], ["yes", "能重複利用"], ["no", "不能重複利用"]]) rep.append(new Option(t, v));
+    const text = el("textarea"); text.placeholder = "ovb3 做了什麼、你認為正確的打法是什麼";
+    const save = el("button", "small", "新增評語"), msg = el("span", "muted");
+    save.onclick = async () => {
+      const r = await post("/api/note", { hand_id: h.id, street: street.value, repeatable: rep.value, text: text.value });
+      if (r.error) { msg.textContent = " " + r.error; return; }
+      loadHands();
+    };
+    const row = el("div", "row"); street.style.width = rep.style.width = "auto"; row.append(street, rep, save, msg);
+    d.append(text, row); box.append(d);
+  }
+}
+
+async function loadWatch() {
+  const data = await get("/api/watch");
+  $("watchInfo").textContent = `目前 ${data.tables.length} / ${data.max} 個座位有人。進行中的手不會顯示雙方手牌。`;
+  const grid = $("watchGrid"); grid.textContent = "";
+  for (const t of data.tables) {
+    const c = el("div", "card-box"); c.style.margin = "0";
+    c.append(el("h2", "", `桌 ${t.slot}：${t.player} 對 ovb3 ${t.game.version}（本局 ${signed(t.game.total)}）`));
+    const h = t.hand;
+    if (!h) { c.append(el("p", "muted", "還沒開始")); grid.append(c); continue; }
+    c.append(el("p", "muted", `第 ${h.no} / ${t.game.target} 手 · ${h.street} · 底池 ${fmt(h.pot)} · ${t.player} 在 ${h.position}${h.thinking ? " · ovb3 思考中" : ""}`));
+    const b = el("div", "cards"); b.innerHTML = h.board.map(card).join("") || '<span class="muted">尚未發公共牌</span>'; c.append(b);
+    const log = el("div", "log"); log.style.marginTop = "8px";
+    for (const e of h.log.slice(-8)) log.append(el("div", e.who === "you" ? "me" : "bot", `${e.street}　${e.who === "you" ? t.player : "ovb3"}：${e.text}`));
+    c.append(log);
+    if (h.over) c.append(el("p", h.result.winnings > 0 ? "w" : "l", `結果：${t.player} ${signed(h.result.winnings)}`));
+    grid.append(c);
+  }
+}
+
+async function loadAdmin() {
+  const data = await get("/api/admin/users");
+  if (data.error) { $("adminInfo").textContent = data.error; return; }
+  const o = data.overall;
+  $("adminInfo").textContent = `註冊邀請碼：${data.invite}　·　全部 ${o.hands} 手，玩家合計 ${signed(o.total)}` + (o.hands ? `（${o.bb100.toFixed(1)} bb/100${o.ci === null ? "" : " ± " + o.ci.toFixed(1)}）` : "");
+  const t = $("adminTable"); t.textContent = "";
+  const head = el("tr"); for (const x of ["名稱", "Email", "角色", "手數", "累計", "bb/100", "最後上線", ""]) head.append(el("th", "", x)); t.append(head);
+  for (const u of data.users) {
+    const tr = el("tr"), s = u.stats;
+    for (const x of [u.name + (u.is_test ? "（測試）" : ""), u.email, u.role + (u.disabled ? "（停用）" : ""), s.hands, signed(s.total), s.hands ? s.bb100.toFixed(1) + (s.ci === null ? "" : " ± " + s.ci.toFixed(1)) : "–", u.last_seen || "–"]) tr.append(el("td", "", String(x)));
+    const td = el("td");
+    if (u.id !== S.me.id) {
+      const a = el("button", "small", u.role === "admin" ? "改為玩家" : "設為管理者"), b = el("button", "small", u.disabled ? "啟用" : "停用");
+      a.onclick = async () => { await post("/api/admin/user", { id: u.id, role: u.role === "admin" ? "player" : "admin" }); loadAdmin(); };
+      b.onclick = async () => { await post("/api/admin/user", { id: u.id, disabled: !u.disabled }); loadAdmin(); };
+      td.append(a, " ", b);
+    }
+    tr.append(td); t.append(tr);
+  }
+}
+
+const fmt = n => Math.round(n).toLocaleString("en-US");
+const bb = n => (n / 100).toFixed(n % 100 ? 1 : 0) + "bb";
+const card = c => `<div class="card ${c[1]}">${c[0] === "T" ? "10" : c[0]}<small>${SUIT[c[1]]}</small></div>`;
+const back = '<div class="card back"></div>';
+const empty = '<div class="card empty"></div>';
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const T = {};  // slot -> tile: {slot, gid, rev, d, el, r, pending, key, since, autoKey, error}
+let focus = null, seq = -1, shownHands = -1, version = null;
+
+// ---------------------------------------------------------------- talking to the server
+
+function absorb(data) {
+  if (!data || !data.slots) return;
+  if (data.boot !== boot) { boot = data.boot; seq = -1; }
+  const stale = data.seq < seq && S && S.me && data.me && S.me.id === data.me.id;
+  if (!stale) {
+    seq = data.seq;
+    if (!data.history) data.history = S && S.me && data.me && S.me.id === data.me.id ? S.history || [] : [];
+    S = data;
+  }
+  const present = new Set();
+  for (const t of data.tables || []) {
+    present.add(t.slot);
+    let x = T[t.slot];
+    if (!x || x.gid !== t.game.id) {
+      if (stale) continue;
+      if (x) x.el.remove();
+      x = T[t.slot] = makeTile(t.slot); x.gid = t.game.id;
+    }
+    if (t.rev >= x.rev) { x.rev = t.rev; x.d = t; }
+  }
+  if (!stale) for (const s of Object.keys(T)) if (!present.has(Number(s))) { T[s].el.remove(); delete T[s]; }
+  render();
+  if (S.me && S.session.hands !== shownHands) { shownHands = S.session.hands; refresh(true); }
+}
+async function refresh(full) {
+  try { absorb(await get("/api/state" + (full ? "" : "?lite=1"))); } catch (e) { /* the next poll tries again */ }
+}
+async function send(path, body, x) {
+  if (x) { if (x.pending) return; x.pending = true; x.error = ""; }
+  $("error").textContent = "";
+  render();
+  let data = null;
+  try { data = await post(path, body); }
+  catch (e) { $("error").textContent = "連不到伺服器，請確認 play_ui 還在執行。"; }
+  if (x) x.pending = false;
+  if (data && data.error) { if (x && T[x.slot] === x) x.error = data.error; else $("error").textContent = data.error; }
+  if (data) absorb(data); else render();
+}
+
+// ---------------------------------------------------------------- one table
+
+function makeTile(slot) {
+  const e = el("div", "tile");
+  e.innerHTML = `
+    <div class="thead"><b>桌 ${slot}</b><span data-r="info"></span><span class="grow"></span>
+      <button class="small" data-r="leave" title="離開這一桌，這一局可以之後繼續">離開</button></div>
+    <div class="felt">
+      <div class="seat"><div class="who"><b>ovb3</b><span class="pos" data-r="vpos"></span><div class="stack" data-r="vstack"></div></div>
+        <div class="cards" data-r="vcards"></div><div class="bet" data-r="vbet" hidden></div></div>
+      <div class="middle"><div class="cards" data-r="board"></div><div class="pot" data-r="pot"></div></div>
+      <div class="seat"><div class="who"><b>你</b><span class="pos" data-r="hpos"></span><div class="stack" data-r="hstack"></div></div>
+        <div class="cards" data-r="hcards"></div><div class="bet" data-r="hbet" hidden></div></div>
+    </div>
+    <div class="status" data-r="status"></div>
+    <div class="row acts">
+      <button class="fold" data-r="fold">Fold</button>
+      <button class="call" data-r="call">Check</button>
+      <button class="raise" data-r="raise">Raise</button>
+      <input type="number" step="50" data-r="amount">
+      <button class="primary" data-r="next">發下一手</button>
+      <button class="primary" data-r="again" hidden>再開一局</button>
+    </div>
+    <div class="row presets" data-r="presets">
+      <button class="small" data-f="min">最小</button><button class="small" data-f="0.33">33%</button><button class="small" data-f="0.5">50%</button>
+      <button class="small" data-f="0.75">75%</button><button class="small" data-f="1">Pot</button><button class="small" data-f="max">All-in</button>
+    </div>
+    <div class="terr" data-r="err"></div>`;
+  const r = {};
+  e.querySelectorAll("[data-r]").forEach(n => r[n.dataset.r] = n);
+  const x = { slot, gid: null, rev: -1, d: null, el: e, r, pending: false, key: "", since: 0, autoKey: "", error: "" };
+  e.addEventListener("mousedown", () => { focus = slot; render(); });
+  r.fold.onclick = () => act(x, "f");
+  r.call.onclick = () => act(x, x.d.hand.legal.includes("c") ? "c" : "k");
+  r.raise.onclick = () => act(x, "b", clamp(x, Number(r.amount.value)));
+  r.next.onclick = () => send("/api/new", { table: slot }, x);
+  r.again.onclick = () => send("/api/take", { slot, version: x.d.game.version });
+  r.leave.onclick = () => send("/api/leave", { table: slot }, x);
+  r.amount.oninput = () => labelRaise(x);
+  r.amount.addEventListener("keydown", ev => { if (ev.key === "Enter") r.raise.click(); });
+  r.presets.querySelectorAll("button").forEach(b => b.onclick = () => { r.amount.value = sized(x, b.dataset.f); labelRaise(x); });
+  // keep the tiles in slot order
+  const after = [...$("grid").children].find(c => Number(c.dataset.slot) > slot);
+  e.dataset.slot = slot;
+  $("grid").insertBefore(e, after || null);
+  return x;
+}
+const waiting = x => !!(x.d && x.d.hand && !x.d.hand.over && x.d.hand.turn && !x.pending);
+function act(x, action, amount) {
+  if (!waiting(x)) return;
+  send("/api/act", { table: x.slot, action, amount }, x);
+}
+function clamp(x, v) {
+  const h = x.d.hand;
+  v = Math.round(v / 50) * 50;
+  return Math.max(h.min_raise, Math.min(h.max_raise, v));
+}
+function sized(x, f) {
+  const h = x.d.hand;
+  if (f === "min") return h.min_raise;
+  if (f === "max") return h.max_raise;
+  return clamp(x, h.villain_bet + Number(f) * (h.pot + h.to_call));
+}
+function labelRaise(x) {
+  const h = x.d.hand; if (!h || !h.legal.includes("b")) return;
+  const v = Number(x.r.amount.value);
+  x.r.raise.textContent = `${v >= h.max_raise ? "All-in" : (h.villain_bet === 0 ? "Bet" : "Raise to")} ${fmt(v)}`;
+}
+
+function renderTile(x) {
+  const d = x.d, h = d.hand, g = d.game, r = x.r, w = waiting(x);
+  const key = `${g.id}:${h ? h.no : 0}:${h ? h.log.length : 0}`;
+  const fresh = key !== x.key;
+  if (fresh) { x.key = key; x.error = ""; }
+  if (w && !x.since) x.since = Date.now();
+  if (!w) x.since = 0;
+  x.el.classList.toggle("wait", w);
+  x.el.classList.toggle("focus", focus === x.slot);
+  r.info.innerHTML = ` · ovb3 ${esc(g.version)} · 第 ${h ? h.no : g.hands + 1} / ${g.target} 手 · 本局 <b class="${g.total > 0 ? "w" : g.total < 0 ? "l" : ""}">${signed(g.total)}</b>`;
+  r.err.textContent = x.error;
+  const can = a => w && h.legal.includes(a);
+  r.fold.disabled = !can("f");
+  r.call.disabled = !(can("c") || can("k"));
+  r.raise.disabled = r.amount.disabled = !can("b");
+  r.presets.querySelectorAll("button").forEach(b => b.disabled = !can("b"));
+  r.next.hidden = g.done; r.again.hidden = !g.done;
+  r.next.disabled = x.pending || !h || !h.over;
+  r.leave.textContent = g.done ? "關閉" : "離開";
+  if (!h) { r.status.textContent = "準備中"; return; }
+  r.hpos.textContent = h.position === "SB" ? "SB / BTN" : "BB";
+  r.vpos.textContent = h.position === "SB" ? "BB" : "SB / BTN";
+  r.hstack.textContent = `${fmt(h.hero_stack)}（${bb(h.hero_stack)}）`;
+  r.vstack.textContent = `${fmt(h.villain_stack)}（${bb(h.villain_stack)}）`;
+  r.hcards.innerHTML = h.hero_cards.map(card).join("");
+  r.vcards.innerHTML = h.over && (h.showdown || $("reveal").checked) ? h.villain_cards.map(card).join("") : back.repeat(2);
+  r.board.innerHTML = h.board.map(card).join("") + empty.repeat(5 - h.board.length);
+  r.pot.innerHTML = `底池 ${fmt(h.pot)}<span>${bb(h.pot)} · ${ZH[h.street]}</span>`;
+  for (const [n, v] of [[r.hbet, h.hero_bet], [r.vbet, h.villain_bet]]) { n.hidden = !(v > 0) || h.over; n.textContent = fmt(v); }
+  const st = r.status; st.className = "status";
+  if (g.done) {
+    st.textContent = `這一局打完了：${signed(g.total)}（${(g.total / g.hands).toFixed(1)} bb/100），已列入排行榜`;
+    st.classList.add(g.total >= 0 ? "win" : "lose");
+  } else if (h.over) {
+    const v = h.result.winnings, why = h.result.reason === "showdown" ? "攤牌" : (h.result.winner === "you" ? "ovb3 蓋牌" : "你蓋牌");
+    st.textContent = v > 0 ? `你贏 ${fmt(v)}（${why}）` : v < 0 ? `你輸 ${fmt(-v)}（${why}）` : "平手，平分底池";
+    st.classList.add(v > 0 ? "win" : v < 0 ? "lose" : "x");
+  } else if (w) {
+    st.textContent = h.to_call > 0 ? `輪到你：跟注需要 ${fmt(h.to_call)}` : "輪到你";
+    st.classList.add("turn");
+  } else {
+    st.textContent = d.queue > 0 ? `ovb3 思考中…（前面還有 ${d.queue} 桌在排隊）` : "ovb3 思考中…";
+    st.classList.add("think");
+  }
+  r.call.textContent = h.legal.includes("c") ? `Call ${fmt(h.to_call)}` : "Check";
+  if (can("b")) {
+    r.amount.min = h.min_raise; r.amount.max = h.max_raise;
+    if (fresh || !r.amount.value) {
+      const open = h.street === "preflop" && h.villain_bet <= 100;
+      r.amount.value = open ? clamp(x, 250) : sized(x, h.villain_bet === 0 ? 0.5 : 1);
+    }
+    labelRaise(x);
+  } else if (!w) r.raise.textContent = "Raise";
+  if (h.over && !g.done && $("autoDeal").checked && x.autoKey !== key && !x.pending) {
+    x.autoKey = key;
+    setTimeout(() => { if (T[x.slot] === x && x.key === key && $("autoDeal").checked) r.next.click(); }, 2000);
+  }
+}
+
+// ---------------------------------------------------------------- the whole page
+
+function pickFocus() {
+  const tiles = Object.values(T);
+  if (!tiles.length) { focus = null; return; }
+  const typing = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.type === "number";
+  const cur = T[focus];
+  if (cur && (waiting(cur) || typing || !$("autoFocus").checked)) return;
+  const next = tiles.filter(waiting).sort((a, b) => a.since - b.since)[0];
+  if (next) focus = next.slot; else if (!cur) focus = tiles[0].slot;
+}
+function render() {
+  if (!S) return;
+  const me = S.me;
+  $("version").textContent = `對手：ovb3 ${S.versions.join("、")}` + (S.solver ? "（v2 在 turn、river 即時求解）" : "（solver 未啟用）");
+  $("meName").textContent = me ? `${me.name}${me.role === "admin" ? "（管理者）" : ""}` : "訪客";
+  $("bLogout").hidden = !me; $("bLogin").hidden = !!me; $("navAdmin").hidden = !S.admin; $("allBox").hidden = !S.admin;
+  document.querySelectorAll(".tgt").forEach(n => n.textContent = S.target);
+  const ses = S.session;
+  $("sHands").textContent = ses.hands;
+  $("sTotal").textContent = signed(ses.total) + `（${(ses.total / 100).toFixed(1)}bb）`;
+  $("sTotal").className = ses.total > 0 ? "w" : ses.total < 0 ? "l" : "";
+  $("sRate").textContent = ses.hands ? signed1(ses.bb100) + (ses.ci === null ? "" : ` ± ${ses.ci.toFixed(1)}`) : "–";
+
+  // slots
+  const bar = $("slotbar"); bar.textContent = "";
+  if (version === null || !S.versions.includes(version)) version = S.default;
+  const pick = el("select"); pick.title = "新的一局要對上哪個版本的 ovb3";
+  for (const v of S.versions) pick.append(new Option("ovb3 " + v, v));
+  pick.value = version; pick.onchange = () => { version = pick.value; };
+  bar.append(el("span", "", "位子："));
+  for (const s of S.slots) {
+    if (s.free) {
+      const b = el("button", "small primary", `入座 桌 ${s.slot}`);
+      b.disabled = !me; b.onclick = () => send("/api/take", { slot: s.slot, version });
+      bar.append(b);
+    } else {
+      bar.append(el("span", "chip" + (s.you ? " you" : ""), `桌 ${s.slot}：${s.you ? "你" : s.player} · ${s.game.version} · ${Math.min(s.game.hands + 1, s.game.target)}/${s.game.target}`));
+    }
+  }
+  bar.append(pick);
+  if (!me) bar.append(el("span", "muted", "登入後才能入座，未登入可以看大廳、觀戰和排行榜"));
+  const pb = $("pausedbar"); pb.textContent = ""; pb.hidden = !S.paused.length;
+  if (S.paused.length) pb.append(el("span", "", "還沒打完的局："));
+  for (const g of S.paused) {
+    const b = el("button", "small", `繼續 ${g.version} · 已打 ${g.hands}/${g.target} · ${signed(g.total)}`);
+    b.title = `開始於 ${g.started}`; b.onclick = () => send("/api/take", { game_id: g.id });
+    pb.append(b);
+  }
+
+  // tables
+  const n = Object.keys(T).length;
+  $("grid").className = "grid n" + Math.min(Math.max(n, 1), 4);
+  $("intro").hidden = view === "play" && n > 0;
+  $("emptyHint").textContent = n ? "" : (me ? "按上面的「入座」開一局，可以同時開好幾桌。" : "");
+  pickFocus();
+  for (const x of Object.values(T)) renderTile(x);
+
+  // log of the focused table
+  const cur = T[focus], h = cur && cur.d.hand;
+  let html = "", st = "";
+  for (const e of h ? h.log : []) {
+    if (e.street !== st) { st = e.street; html += `<div class="st">${ZH[st]}</div>`; }
+    html += `<div class="${e.who === "you" ? "me" : "bot"}">${e.who === "you" ? "你" : "ovb3"}：${esc(e.text)}${e.note ? ` <i>（${esc(e.note).replace("real-time solve", "即時求解")}）</i>` : ""}</div>`;
+  }
+  if ($("log").innerHTML !== html) { $("log").innerHTML = html || '<span class="muted">還沒有動作</span>'; $("log").scrollTop = 1e6; }
+
+  const hist = S.history || [];
+  const histKey = hist.length + ":" + (hist[0] ? hist[0].id : 0) + ":" + (me ? me.id : 0);
+  if (histKey !== render.shown) {
+    render.shown = histKey;
+    const box = $("hist"); box.textContent = "";
+    if (!hist.length) box.textContent = "打完的手會列在這裡。";
+    for (const r of hist) {
+      const d = el("details"), sum = el("summary");
+      sum.append(`第 ${r.no} 手　`, el("span", r.winnings > 0 ? "w" : r.winnings < 0 ? "l" : "", signed(r.winnings)), r.notes ? `　評語 ${r.notes}` : "");
+      d.append(sum, el("pre", "", r.text)); box.append(d);
+    }
+  }
+  if (view === "lobby") renderLobby();
+}
+const signed1 = v => (v > 0 ? "+" : "") + v.toFixed(1);
+function rows(table, head, lines) {
+  table.textContent = "";
+  const tr = el("tr"); for (const x of head) tr.append(el("th", "", x)); table.append(tr);
+  for (const line of lines) {
+    const r = el("tr");
+    for (const c of line) { const td = el("td"); if (c instanceof Node) td.append(c); else td.textContent = String(c); r.append(td); }
+    table.append(r);
+  }
+  if (!lines.length) { const r = el("tr"), td = el("td", "muted", "目前沒有資料"); td.colSpan = head.length; r.append(td); table.append(r); }
+}
+const colored = (v, text) => el("span", v > 0 ? "w" : v < 0 ? "l" : "", text);
+
+function renderLobby() {
+  rows($("lobbySlots"), ["位子", "誰在玩", "ovb3", "進度", "本局輸贏", ""], S.slots.map(s => {
+    if (s.free && !s.game) {
+      const b = el("button", "small primary", "入座"); b.disabled = !S.me;
+      b.onclick = () => { send("/api/take", { slot: s.slot, version }); show("play"); };
+      return [`桌 ${s.slot}`, "空位", "", "", "", b];
+    }
+    const g = s.game, last = el("span");
+    if (s.free) { const b = el("button", "small primary", "入座"); b.disabled = !S.me; b.onclick = () => { send("/api/take", { slot: s.slot, version }); show("play"); }; last.append(b); }
+    else if (S.admin) {
+      const k = el("button", "small", "請離開"); k.title = "進行中的那一手取消，這一局對方可以之後繼續";
+      k.onclick = async () => { absorb(await post("/api/admin/kick", { slot: s.slot })); };
+      last.append(k);
+    }
+    return [`桌 ${s.slot}`, s.you ? `${s.player}（你）` : s.player, g.version, g.done ? "打完了" : `第 ${Math.min(g.hands + 1, g.target)} / ${g.target} 手${s.thinking ? "，ovb3 思考中" : ""}`,
+            colored(g.total, signed(g.total)), last];
+  }));
+  rows($("lobbyUsers"), ["名稱", "狀態", "打完的局數"], S.lobby.map(u => [
+    u.name + (u.you ? "（你）" : "") + (u.admin ? "　管理者" : "") + (u.test ? "　測試帳號" : ""),
+    u.playing.length ? u.playing.join("；") : "在線上，沒有在玩", u.games]));
+}
+
+async function loadBoard() {
+  const first = loadBoard.asked === undefined;
+  let data = await get("/api/leaderboard" + ($("boardTests").checked ? "?tests=1" : ""));
+  if (first && !data.real_games && !$("boardTests").checked) {  // nobody real has finished a game yet: show the test accounts
+    $("boardTests").checked = true; data = await get("/api/leaderboard?tests=1");
+  }
+  loadBoard.asked = true;
+  const rate = r => colored(r.rate, signed1(r.rate));
+  rows($("boardUsers"), ["名次", "玩家", "局數", "手數", "累計輸贏", "bb/100", "最好的一局", "最差的一局"], data.users.map((u, i) =>
+    [i + 1, u.name + (u.is_test ? "　測試帳號" : ""), u.games, u.hands, colored(u.total, signed(u.total)), rate(u), signed(u.best), signed(u.worst)]));
+  rows($("boardBots"), ["版本", "局數", "手數", "累計輸贏", "bb/100"], data.bots.map(b =>
+    ["ovb3 " + b.agent, b.games, b.hands, colored(b.total, signed(b.total)), rate(b)]));
+  rows($("boardGames"), ["名次", "玩家", "對手", "手數", "輸贏", "bb/100", "結束時間"], data.games.map((g, i) =>
+    [i + 1, g.name + (g.is_test ? "　測試帳號" : ""), "ovb3 " + g.agent, g.hands, colored(g.total, signed(g.total)), signed1(g.total / g.hands), g.finished]));
+}
+
+$("bLogout").onclick = async () => { absorb(await post("/api/logout")); show("play"); };
+$("aSubmit").onclick = submitAuth;
+$("aSwitch").onclick = () => setRegistering(!registering);
+$("aPass").addEventListener("keydown", e => { if (e.key === "Enter") submitAuth(); });
+$("allHands").onchange = loadHands;
+$("boardTests").onchange = loadBoard;
+$("reveal").onchange = render; $("autoDeal").onchange = render; $("autoFocus").onchange = render;
+$("bPurge").onclick = async () => {
+  if (!confirm("刪除所有測試帳號的牌譜、評語和對局紀錄？帳號本身會保留。這個動作無法復原。")) return;
+  const r = await post("/api/admin/purge_tests");
+  absorb(r); loadAdmin(); $("adminInfo").textContent += `　·　已刪除 ${r.purged} 手測試牌譜`;
+};
+document.querySelectorAll("nav button[data-view]").forEach(b => b.onclick = () => show(b.dataset.view));
+document.addEventListener("keydown", e => {
+  if (view !== "play" || e.ctrlKey || e.altKey || e.metaKey) return;
+  const tag = e.target.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && e.target.type !== "number" && e.target.type !== "checkbox")) return;
+  const k = e.key.toLowerCase();
+  if (k === "tab") {
+    const order = Object.values(T).filter(waiting).sort((a, b) => a.slot - b.slot);
+    if (!order.length) return;
+    e.preventDefault();
+    focus = (order.find(x => x.slot > focus) || order[0]).slot; document.activeElement.blur(); render(); return;
+  }
+  if (tag === "INPUT" && e.target.type === "number") return;
+  if ("1234".includes(k) && T[k]) { focus = Number(k); render(); return; }
+  const x = T[focus]; if (!x) return;
+  const b = { f: "fold", c: "call", r: "raise", n: "next" }[k];
+  if (b && !x.r[b].disabled && !x.r[b].hidden) { x.r[b].click(); return; }
+  const f = { q: "0.33", w: "0.5", e: "0.75", t: "1", a: "max" }[k];
+  if (f && !x.r.raise.disabled) { x.r.amount.value = sized(x, f); labelRaise(x); }
+});
+setInterval(() => { if (document.visibilityState === "visible" && (view === "play" || view === "lobby")) refresh(false); }, 1500);
+refresh(true).then(() => show(S && S.me ? "play" : "auth"));
+</script>
+</body>
+</html>
