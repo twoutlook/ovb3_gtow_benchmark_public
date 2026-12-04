@@ -35,6 +35,7 @@ struct Request {
     max_iter: u32,
     target: f32, // exploitability target as a fraction of the pot
     max_memory_gb: Option<f64>,
+    max_ms: Option<u128>, // stop iterating after this much time, whatever the exploitability
     dry_run: Option<bool>, // only build the tree and report its size
     dump: Option<bool>,    // batch mode: return per-hand root EVs for both players (history must be empty)
     dump_nodes: Option<bool>, // with dump: also return the strategy at every node of the first street
@@ -267,7 +268,31 @@ fn handle(req: &Request, cache: &mut VecDeque<Solved>) -> Result<Reply, String> 
             }
             game.allocate_memory(compress);
             let start = Instant::now();
-            let exploitability = solve(&mut game, req.max_iter, req.pot as f32 * req.target, false);
+            let exploitability = match req.max_ms {
+                None => solve(&mut game, req.max_iter, req.pot as f32 * req.target, false),
+                Some(budget) => {
+                    // same loop as `solve`, with a clock: the exploitability check costs about one
+                    // iteration, so it runs every 10 iterations and once at the end
+                    let goal = req.pot as f32 * req.target;
+                    let mut t = 0;
+                    let mut exploitability = f32::INFINITY;
+                    while t < req.max_iter && start.elapsed().as_millis() < budget {
+                        solve_step(&game, t);
+                        t += 1;
+                        if t % 10 == 0 {
+                            exploitability = compute_exploitability(&game);
+                            if exploitability <= goal {
+                                break;
+                            }
+                        }
+                    }
+                    if t % 10 != 0 || t == 0 {
+                        exploitability = compute_exploitability(&game);
+                    }
+                    finalize(&mut game);
+                    exploitability
+                }
+            };
             reply.solve_ms = start.elapsed().as_millis();
             Solved { key, game, exploitability, memory_gb }
         }

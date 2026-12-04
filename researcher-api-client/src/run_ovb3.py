@@ -129,8 +129,8 @@ class Runner:
                 await asyncio.sleep(5)
 
 
-async def main(num_hands: int, concurrent: int, preflop: str, version: str):
-    agent = Ovb3Agent(use_solver=True, preflop=preflop or None)
+async def main(num_hands: int, concurrent: int, preflop: str, version: str, flop_ms: int):
+    agent = Ovb3Agent(use_solver=True, preflop=preflop or None, flop_ms=flop_ms)
     if agent._solver is None:
         raise SystemExit("the solver service is not available; refusing to play real hands without it")
     limits = httpx.Limits(max_keepalive_connections=concurrent, max_connections=concurrent * 2)
@@ -153,8 +153,10 @@ async def main(num_hands: int, concurrent: int, preflop: str, version: str):
         say(f"official: {r.text[:600]}")
 
 
-def run(num_hands: int = 100, num_concurrent_hands: int = 4, preflop: str = "", version: str = "v2"):
-    asyncio.run(main(num_hands, num_concurrent_hands, preflop, version))
+def run(num_hands: int = 100, num_concurrent_hands: int = 4, preflop: str = "", version: str = "v2", flop_ms: int = 0):
+    """`flop_ms` > 0 plays v3 (flop solved in real time): use --num-concurrent-hands 1, because solves
+    queue behind one another and every action has a 180 s limit."""
+    asyncio.run(main(num_hands, num_concurrent_hands, preflop, version, flop_ms))
 
 
 if __name__ == "__main__":

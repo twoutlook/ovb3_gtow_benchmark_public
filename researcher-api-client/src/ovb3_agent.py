@@ -356,13 +356,17 @@ class PreflopBook:
 class Ovb3Agent:
     _shared_solver: SolverClient | None = None
 
-    def __init__(self, samples: int = 900, seed: int | None = None, use_solver: bool = True, preflop: str | None = None):
-        """`preflop`: path of a solved preflop strategy file; without it the built-in charts are used."""
+    def __init__(self, samples: int = 900, seed: int | None = None, use_solver: bool = True, preflop: str | None = None,
+                 flop_ms: int = 0):
+        """`preflop`: path of a solved preflop strategy file; without it the built-in charts are used.
+        `flop_ms`: time budget for solving the flop in real time (v3); 0 keeps the flop rules of v1."""
+        self._flop_ms = flop_ms if use_solver else 0
         self._samples = samples
         self._rng = random.Random(seed)
         self._solver = None
         self._book = PreflopBook(preflop) if preflop else None
-        self.stats = {"solved": 0, "solver_errors": 0, "solve_ms": 0, "last_error": None, "book": 0, "book_miss": 0}
+        self.stats = {"solved": 0, "solver_errors": 0, "solve_ms": 0, "last_error": None, "book": 0, "book_miss": 0,
+                      "flop_solved": 0, "flop_ms": 0, "flop_errors": 0, "flop_expl": 0.0}
         if use_solver:
             if Ovb3Agent._shared_solver is None:
                 Ovb3Agent._shared_solver = SolverClient()
@@ -581,9 +585,11 @@ class Ovb3Agent:
 
     _SIZES = ["33%, 75%, 150%", "60%"]  # [bets, raises] as pot fractions; the solver adds all-in
 
-    def _solver_range(self, ctx: "_Context", player: int) -> list:
-        """Range of `player` at the start of the turn, in the solver's (hand, weight) format."""
-        live, weights, _ = self._range(ctx, player, set(ctx.board[:3]), 1)
+    _FLOP_TREE = {"flop_sizes": ["50%", "100%"], "turn_sizes": ["66%", "a"], "river_sizes": ["75%", "a"]}
+
+    def _solver_range(self, ctx: "_Context", player: int, root: int = 2) -> list:
+        """Range of `player` at the start of street `root`, in the solver's (hand, weight) format."""
+        live, weights, _ = self._range(ctx, player, set(ctx.board[:3]), root - 1)
         top = max((weights[i] for i in live), default=0.0)
         if top <= 0:
             return []
@@ -598,48 +604,57 @@ class Ovb3Agent:
                 out.append((RANKS[a >> 2] + SUITS[a & 3] + RANKS[b >> 2] + SUITS[b & 3], round(w, 3)))
         return out
 
-    def _solve(self, ctx: "_Context") -> ActRequest:
-        """Solve from the start of the turn with the real action history; sample hero's strategy."""
+    def _solve(self, ctx: "_Context", root: int = 2) -> ActRequest:
+        """Solve from the start of street `root` (1 = flop, 2 = turn) with the real action history;
+        sample hero's strategy. The flop tree is coarse so that it fits the time budget."""
         hand = ctx.hand
 
         def card(c: int) -> str:
             return RANKS[c >> 2] + SUITS[c & 3]
 
-        # pot at the start of the turn = everything committed preflop and on the flop
-        pot = self._pot_at_street(hand, 2)
+        # pot at the root = everything committed on the streets before it
+        pot = self._pot_at_street(hand, root)
         stack = hand.starting_stack - pot / 2
         if stack < 1 or pot < 1:
             raise RuntimeError("nothing left to solve")
         history = []
-        dealt_river = False
+        current = root
         for street, _actor, kind, amount, *_ in hand.events:
-            if street < 2:
+            if street < root:
                 continue
-            if street == 3 and not dealt_river:
-                history.append({"t": "d", "card": card(ctx.board[4])})
-                dealt_river = True
+            while current < street:  # the next board card was dealt
+                history.append({"t": "d", "card": card(ctx.board[current + 2])})
+                current += 1
             history.append({"t": "b", "amt": int(amount)} if kind == "b" else {"t": kind})
-        if hand.street == 3 and not dealt_river:
-            history.append({"t": "d", "card": card(ctx.board[4])})
+        while current < hand.street:
+            history.append({"t": "d", "card": card(ctx.board[current + 2])})
+            current += 1
+        if root == 1:
+            tree = {**self._FLOP_TREE, "max_iter": 300, "target": 0.005, "max_memory_gb": 12.0, "max_ms": self._flop_ms}
+        else:
+            tree = {"turn_sizes": self._SIZES, "river_sizes": self._SIZES, "max_iter": 300, "target": 0.004,
+                    "max_memory_gb": 8.0}
         reply = self._solver.request(
             {
-                "board": "".join(card(c) for c in ctx.board[:4]),
-                "oop": self._solver_range(ctx, BB),
-                "ip": self._solver_range(ctx, SB),
+                "board": "".join(card(c) for c in ctx.board[: root + 2]),
+                "oop": self._solver_range(ctx, BB, root),
+                "ip": self._solver_range(ctx, SB, root),
                 "pot": int(pot),
                 "stack": int(stack),
                 "history": history,
                 "hero": 0 if ctx.me == BB else 1,
                 "hand": card(ctx.hole[0]) + card(ctx.hole[1]),
-                "turn_sizes": self._SIZES,
-                "river_sizes": self._SIZES,
-                "max_iter": 300,
-                "target": 0.004,
-                "max_memory_gb": 8.0,
+                **tree,
             }
         )
-        self.stats["solved"] += 1
-        self.stats["solve_ms"] += reply["solve_ms"]
+        if root == 1:
+            self.stats["flop_solved"] += 1
+            self.stats["flop_ms"] += reply["solve_ms"]
+            if not reply["cached"]:
+                self.stats["flop_expl"] += reply["exploitability"] / pot
+        else:
+            self.stats["solved"] += 1
+            self.stats["solve_ms"] += reply["solve_ms"]
         actions = [tuple(a) for a in reply["actions"]]
         probs = [p if p >= 0.04 else 0.0 for p in reply["probs"]]
         if sum(probs) <= 0:
@@ -777,6 +792,12 @@ class Ovb3Agent:
                 return self._solve(ctx)
             except Exception as e:  # fall back to the equity rules
                 self.stats["solver_errors"] += 1
+                self.stats["last_error"] = str(e)
+        elif street == 1 and self._flop_ms and self._solver is not None:
+            try:
+                return self._solve(ctx, 1)
+            except Exception as e:  # fall back to the equity rules
+                self.stats["flop_errors"] += 1
                 self.stats["last_error"] = str(e)
         live, weights, ranks = self._opponent_range(ctx)
         equity = self._equity(ctx, live, weights, ranks)

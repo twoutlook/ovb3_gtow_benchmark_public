@@ -119,10 +119,10 @@ async def play_hand(agents, rng, counters) -> float:
             actor = other
 
 
-async def run(hands: int = 1000, opponent: str = "check_call", seed: int = 1, solver: bool = True, preflop: str = ""):
+async def run(hands: int = 1000, opponent: str = "check_call", seed: int = 1, solver: bool = True, preflop: str = "", flop_ms: int = 0):
     """`preflop`: solved preflop strategy file for the hero (v3); empty = built-in charts."""
     rng = random.Random(seed)
-    hero = Ovb3Agent(seed=seed, use_solver=solver, preflop=preflop or None)
+    hero = Ovb3Agent(seed=seed, use_solver=solver, preflop=preflop or None, flop_ms=flop_ms)
     villain = OPPONENTS[opponent]()
     counters = {"illegal": 0}
     total = 0.0
