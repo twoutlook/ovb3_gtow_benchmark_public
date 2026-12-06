@@ -21,6 +21,7 @@ from fire import Fire
 
 from models import GameServiceResponse
 from ovb3_agent import Ovb3Agent
+from version_eval import close_window, official, open_window
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = "https://researcher.gtowizard.com"
@@ -146,8 +147,25 @@ async def main(num_hands: int, concurrent: int, preflop: str, version: str, flop
                 except Exception as e:
                     say(f"open hand {state.hand_id} failed: {type(e).__name__}: {e}")
         say(f"playing {num_hands} hands as ovb3 {version}, {concurrent} at a time")
+        # one window per run in versions.json, so that versions can be compared by official result
+        window = open_window(version, {"concurrent": concurrent, "flop_ms": flop_ms, "preflop": preflop})
+        began = time.time()
         quota = list(range(num_hands))
-        await asyncio.gather(*(run.worker(quota) for _ in range(concurrent)))
+        try:
+            await asyncio.gather(*(run.worker(quota) for _ in range(concurrent)))
+        finally:
+            st = agent.stats
+            close_window(window, {
+                "hands": run.done, "unknown": run.unknown, "minutes": round((time.time() - began) / 60, 1),
+                "turn_river_solves": st["solved"], "turn_river_ms": round(st["solve_ms"] / max(st["solved"], 1)),
+                "turn_river_errors": st["solver_errors"], "flop_solves": st["flop_solved"],
+                "flop_ms": round(st["flop_ms"] / max(st["flop_solved"], 1)), "flop_errors": st["flop_errors"],
+                "flop_gap_pct_pot": round(st["flop_expl"] / max(st["flop_solved"], 1) * 100, 2),
+            })
+        try:
+            say(f"official for this run: {official(window, None)}")
+        except Exception as e:
+            say(f"could not read the official result of this run: {e}")
         say(f"finished: {run.done} hands this run, {run.unknown} with unknown result, solver {agent.stats}")
         r = await run.request("GET", "/results", params={"game_name": GAME})
         say(f"official: {r.text[:600]}")
