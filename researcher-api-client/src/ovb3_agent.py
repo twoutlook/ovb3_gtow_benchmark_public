@@ -135,6 +135,10 @@ def evaluate(cards) -> int:
 _CARD_RE = re.compile(r"(10|[2-9TJQKA])([shdc])", re.IGNORECASE)
 
 
+def _card_index(card: str) -> int:
+    return RANKS.index(card[0]) * 4 + SUITS.index(card[1])
+
+
 def parse_cards(text: str | None) -> list[int]:
     if not text:
         return []
@@ -357,17 +361,24 @@ class Ovb3Agent:
     _shared_solver: SolverClient | None = None
 
     def __init__(self, samples: int = 900, seed: int | None = None, use_solver: bool = True, preflop: str | None = None,
-                 flop_ms: int = 0):
+                 flop_ms: int = 0, carry: bool = False, solver: SolverClient | None = None):
         """`preflop`: path of a solved preflop strategy file; without it the built-in charts are used.
-        `flop_ms`: time budget for solving the flop in real time (v3); 0 keeps the flop rules of v1."""
+        `flop_ms`: time budget for solving the flop in real time (v3); 0 keeps the flop rules of v1.
+        `carry`: solve the turn and river with the ranges that the flop solution leads to (v4).
+        `solver`: a solver process of its own instead of the shared one."""
         self._flop_ms = flop_ms if use_solver else 0
+        self._carry = carry and self._flop_ms > 0
+        self._carried = {}  # (hole, flop and turn cards, actions before the turn) -> ranges at the start of the turn
         self._samples = samples
         self._rng = random.Random(seed)
         self._solver = None
         self._book = PreflopBook(preflop) if preflop else None
         self.stats = {"solved": 0, "solver_errors": 0, "solve_ms": 0, "last_error": None, "book": 0, "book_miss": 0,
-                      "flop_solved": 0, "flop_ms": 0, "flop_errors": 0, "flop_expl": 0.0}
-        if use_solver:
+                      "flop_solved": 0, "flop_ms": 0, "flop_errors": 0, "flop_expl": 0.0,
+                      "carry": 0, "carry_ms": 0, "carry_miss": 0}
+        if use_solver and solver is not None:
+            self._solver = solver if solver.available else None
+        elif use_solver:
             if Ovb3Agent._shared_solver is None:
                 Ovb3Agent._shared_solver = SolverClient()
             if Ovb3Agent._shared_solver.available:
@@ -604,9 +615,9 @@ class Ovb3Agent:
                 out.append((RANKS[a >> 2] + SUITS[a & 3] + RANKS[b >> 2] + SUITS[b & 3], round(w, 3)))
         return out
 
-    def _solve(self, ctx: "_Context", root: int = 2) -> ActRequest:
-        """Solve from the start of street `root` (1 = flop, 2 = turn) with the real action history;
-        sample hero's strategy. The flop tree is coarse so that it fits the time budget."""
+    def _spot(self, ctx: "_Context", root: int, end: int | None = None) -> dict:
+        """Solver request for the tree that starts at street `root` (1 = flop, 2 = turn), with the real
+        actions and dealt cards up to now, or only up to the start of street `end`."""
         hand = ctx.hand
 
         def card(c: int) -> str:
@@ -617,16 +628,17 @@ class Ovb3Agent:
         stack = hand.starting_stack - pot / 2
         if stack < 1 or pot < 1:
             raise RuntimeError("nothing left to solve")
+        last = hand.street if end is None else end
         history = []
         current = root
         for street, _actor, kind, amount, *_ in hand.events:
-            if street < root:
+            if street < root or (end is not None and street >= end):
                 continue
             while current < street:  # the next board card was dealt
                 history.append({"t": "d", "card": card(ctx.board[current + 2])})
                 current += 1
             history.append({"t": "b", "amt": int(amount)} if kind == "b" else {"t": kind})
-        while current < hand.street:
+        while current < last:
             history.append({"t": "d", "card": card(ctx.board[current + 2])})
             current += 1
         if root == 1:
@@ -634,19 +646,61 @@ class Ovb3Agent:
         else:
             tree = {"turn_sizes": self._SIZES, "river_sizes": self._SIZES, "max_iter": 300, "target": 0.004,
                     "max_memory_gb": 8.0}
-        reply = self._solver.request(
-            {
-                "board": "".join(card(c) for c in ctx.board[: root + 2]),
-                "oop": self._solver_range(ctx, BB, root),
-                "ip": self._solver_range(ctx, SB, root),
-                "pot": int(pot),
-                "stack": int(stack),
-                "history": history,
-                "hero": 0 if ctx.me == BB else 1,
-                "hand": card(ctx.hole[0]) + card(ctx.hole[1]),
-                **tree,
-            }
-        )
+        return {
+            "board": "".join(card(c) for c in ctx.board[: root + 2]),
+            "oop": self._solver_range(ctx, BB, root),
+            "ip": self._solver_range(ctx, SB, root),
+            "pot": int(pot),
+            "stack": int(stack),
+            "history": history,
+            "hero": 0 if ctx.me == BB else 1,
+            "hand": card(ctx.hole[0]) + card(ctx.hole[1]),
+            **tree,
+        }
+
+    def _carried_ranges(self, ctx: "_Context"):
+        """Both ranges at the start of the turn, read from the flop solution: how often each hand takes
+        the flop line that was actually played. None when the flop solution cannot be used."""
+        hand = ctx.hand
+        key = (tuple(ctx.hole), tuple(ctx.board[:4]), tuple(e[:4] for e in hand.events if e[0] < 2))
+        if key not in self._carried:
+            if len(self._carried) > 50:
+                self._carried.clear()
+            try:
+                reply = self._solver.request({**self._spot(ctx, 1, 2), "ranges": True})
+                self.stats["carry_ms"] += reply["solve_ms"]
+                held = "".join(RANKS[c >> 2] + SUITS[c & 3] for c in sorted(ctx.hole))
+                ranges = []
+                for player in (0, 1):  # 0 = out of position (big blind)
+                    weights = reply["weights"][player]
+                    top = max(weights, default=0.0)
+                    if top <= 1e-6:
+                        raise RuntimeError("the flop solution never takes this line")
+                    rng = {h: w / top for h, w in zip(reply["hands"][player], weights)}
+                    if player == (0 if ctx.me == BB else 1):  # the hand actually held must be in the range
+                        name = next((h for h in rng if "".join(sorted((h[:2], h[2:]), key=_card_index)) == held), None)
+                        if name is None:
+                            raise RuntimeError("held hand missing from the flop solution")
+                        rng[name] = max(rng[name], 0.05)
+                    ranges.append([(h, round(w, 3)) for h, w in rng.items() if w >= 0.01])
+                self._carried[key] = ranges
+                self.stats["carry"] += 1
+            except Exception as e:
+                self._carried[key] = None
+                self.stats["carry_miss"] += 1
+                self.stats["last_error"] = f"carry: {e}"
+        return self._carried[key]
+
+    def _solve(self, ctx: "_Context", root: int = 2) -> ActRequest:
+        """Solve from the start of street `root` (1 = flop, 2 = turn) with the real action history;
+        sample hero's strategy. The flop tree is coarse so that it fits the time budget."""
+        spot = self._spot(ctx, root)
+        pot = spot["pot"]
+        if root == 2 and self._carry:
+            ranges = self._carried_ranges(ctx)
+            if ranges:
+                spot["oop"], spot["ip"] = ranges
+        reply = self._solver.request(spot)
         if root == 1:
             self.stats["flop_solved"] += 1
             self.stats["flop_ms"] += reply["solve_ms"]

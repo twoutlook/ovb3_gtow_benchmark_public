@@ -518,7 +518,7 @@ function pickFocus() {
 function render() {
   if (!S) return;
   const me = S.me;
-  $("version").textContent = `對手：ovb3 ${S.versions.join("、")}` + (S.solver ? "（v2 起在 turn、river 即時求解；v3 連 flop 也即時求解，每次最多等 45 秒）" : "（solver 未啟用）");
+  $("version").textContent = `對手：ovb3 ${S.versions.join("、")}` + (S.solver ? "（v2 起在 turn、river 即時求解；v3 連 flop 也即時求解，每次最多等 45 秒；v4 的 turn、river 接續 flop 解出的範圍）" : "（solver 未啟用）");
   $("meName").textContent = me ? `${me.name}${me.role === "admin" ? "（管理者）" : ""}` : "訪客";
   $("bLogout").hidden = !me; $("bLogin").hidden = !!me; $("navAdmin").hidden = !S.admin; $("allBox").hidden = !S.admin;
   document.querySelectorAll(".tgt").forEach(n => n.textContent = S.target);

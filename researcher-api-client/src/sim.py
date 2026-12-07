@@ -3,7 +3,8 @@
 Used to check ovb3 for crashes / illegal actions and to measure it against baseline
 agents without touching the public leaderboard:
 
-    uv run python -m sim --hands 2000 --opponent check_call
+    uv run python -m sim run --hands 2000 --opponent check_call
+    uv run python -m sim duel --a v4 --b v3 --deals 100
 """
 
 import asyncio
@@ -14,6 +15,7 @@ from fire import Fire
 
 from models import ActionRange, GameModel, GameServiceResponse, GameState, Player
 from ovb3_agent import RANKS, SUITS, Ovb3Agent, evaluate
+from solver_client import SolverClient
 from poker_agent import AllinAgent, AlwaysFoldAgent, CheckCallAgent, RandomUniformAgent
 
 STACK = 20000
@@ -31,14 +33,22 @@ OPPONENTS = {
 }
 
 
+def version(name: str, flop_ms: int, seed: int | None = None, own_solver: bool = False) -> Ovb3Agent:
+    """v1 rules; v2 solves turn and river; v3 also solves the flop; v4 carries the flop ranges to the turn."""
+    solver = SolverClient() if own_solver and name != "v1" else None
+    return Ovb3Agent(seed=seed, use_solver=name != "v1", flop_ms=flop_ms if name in ("v3", "v4") else 0,
+                     carry=name == "v4", solver=solver)
+
+
 def card_str(cards) -> str:
     return "".join(RANKS[c >> 2] + SUITS[c & 3] for c in cards)
 
 
-async def play_hand(agents, rng, counters) -> float:
+async def play_hand(agents, rng, counters, deck=None) -> float:
     """agents[0] is the small blind. Returns chips won by agents[0]."""
-    deck = list(range(52))
-    rng.shuffle(deck)
+    if deck is None:
+        deck = list(range(52))
+        rng.shuffle(deck)
     holes = [deck[0:2], deck[2:4]]
     full_board = deck[4:9]
     history = []
@@ -145,5 +155,32 @@ async def run(hands: int = 1000, opponent: str = "check_call", seed: int = 1, so
     print(f"solver: {hero.stats}")
 
 
+async def duel(a: str = "v4", b: str = "v3", deals: int = 100, seed: int = 1, flop_ms: int = 60000, log: str = ""):
+    """Version `a` against version `b` on the same deals: every deal is played twice with the seats
+    swapped, and the two results are added, which removes most of the luck of the cards.
+    Each version has its own solver process. `log`: file that gets one line per deal."""
+    rng = random.Random(seed)
+    one, two = version(a, flop_ms, seed, True), version(b, flop_ms, seed + 1, True)
+    counters = {"illegal": 0}
+    total = squares = 0.0
+    start = time.time()
+    for n in range(1, deals + 1):
+        deck = list(range(52))
+        rng.shuffle(deck)
+        won = await play_hand([one, two], rng, counters, deck) - await play_hand([two, one], rng, counters, deck)
+        total += won
+        squares += won * won
+        if log:
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(f"{n},{won}" + chr(10))
+        if n % 10 == 0 or n == deals:
+            mean = total / n / 2  # chips per hand = bb/100
+            std = (squares / n - (total / n) ** 2) ** 0.5 / 2
+            print(f"{a} vs {b}: {n} deals ({2 * n} hands), {a} {mean:+.1f} bb/100 (+/- {1.96 * std / n**0.5:.1f}), "
+                  f"illegal {counters['illegal']}, {(time.time() - start) / n / 2:.0f} s/hand", flush=True)
+    print(f"{a}: {one.stats}")
+    print(f"{b}: {two.stats}")
+
+
 if __name__ == "__main__":
-    Fire(lambda **kwargs: asyncio.run(run(**kwargs)))
+    Fire({"run": lambda **kwargs: asyncio.run(run(**kwargs)), "duel": lambda **kwargs: asyncio.run(duel(**kwargs))})

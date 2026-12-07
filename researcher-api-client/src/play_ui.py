@@ -696,6 +696,8 @@ def main(port: int = 8765, solver: bool = True, browser: bool = True, db: str = 
             agents["v2"] = v2
             # v3 = v2 with the flop solved in real time; v2 stays the default until v3 is measured
             agents["v3"] = Ovb3Agent(use_solver=True, flop_ms=45000)
+            # v4 = v3 with the turn and river solved on the ranges that the flop solution leads to
+            agents["v4"] = Ovb3Agent(use_solver=True, flop_ms=45000, carry=True)
     room = Room(agents, Db(Path(db)) if db else Db(), game_hands)
     url = f"http://127.0.0.1:{port}"
     print(f"ovb3 {' and '.join(sorted(agents))} ready at {url}, {MAX_SEATS} slots, {game_hands} hands per game  (Ctrl+C to stop)", flush=True)

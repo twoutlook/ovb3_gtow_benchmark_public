@@ -131,7 +131,7 @@ class Runner:
 
 
 async def main(num_hands: int, concurrent: int, preflop: str, version: str, flop_ms: int):
-    agent = Ovb3Agent(use_solver=True, preflop=preflop or None, flop_ms=flop_ms)
+    agent = Ovb3Agent(use_solver=True, preflop=preflop or None, flop_ms=flop_ms, carry=version == "v4")
     if agent._solver is None:
         raise SystemExit("the solver service is not available; refusing to play real hands without it")
     limits = httpx.Limits(max_keepalive_connections=concurrent, max_connections=concurrent * 2)

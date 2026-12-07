@@ -39,6 +39,7 @@ struct Request {
     dry_run: Option<bool>, // only build the tree and report its size
     dump: Option<bool>,    // batch mode: return per-hand root EVs for both players (history must be empty)
     dump_nodes: Option<bool>, // with dump: also return the strategy at every node of the first street
+    ranges: Option<bool>, // return both players' ranges at the node the history leads to, instead of a strategy
 }
 
 #[derive(Serialize)]
@@ -70,6 +71,8 @@ struct Reply {
     root_equity: Option<[Vec<f32>; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     nodes: Option<Vec<Node>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    weights: Option<[Vec<f32>; 2]>,
 }
 
 fn walk(game: &mut PostFlopGame, path: &mut Vec<usize>, label: &str, out: &mut Vec<Node>) {
@@ -345,6 +348,12 @@ fn handle(req: &Request, cache: &mut VecDeque<Solved>) -> Result<Reply, String> 
         }
         if game.is_chance_node() || game.is_terminal_node() {
             return Err("history ends at a chance or terminal node".into());
+        }
+        if req.ranges.unwrap_or(false) {
+            // how often each hand reaches this node under the solved strategies
+            reply.hands = Some([holes_to_strings(game.private_cards(0))?, holes_to_strings(game.private_cards(1))?]);
+            reply.weights = Some([game.weights(0).to_vec(), game.weights(1).to_vec()]);
+            return Ok(());
         }
         if game.current_player() != req.hero {
             return Err(format!("solver expects player {} to act", game.current_player()));
