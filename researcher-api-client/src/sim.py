@@ -15,7 +15,7 @@ from fire import Fire
 
 from models import ActionRange, GameModel, GameServiceResponse, GameState, Player
 from ovb3_agent import RANKS, SUITS, Ovb3Agent, evaluate
-from solver_client import SolverClient
+from solver_client import SolverClient, gto_client
 from poker_agent import AllinAgent, AlwaysFoldAgent, CheckCallAgent, RandomUniformAgent
 
 STACK = 20000
@@ -34,10 +34,12 @@ OPPONENTS = {
 
 
 def version(name: str, flop_ms: int, seed: int | None = None, own_solver: bool = False) -> Ovb3Agent:
-    """v1 rules; v2 solves turn and river; v3 also solves the flop; v4 carries the flop ranges to the turn."""
+    """v1 rules; v2 solves turn and river; v3 also solves the flop; v4 carries the flop ranges to the turn;
+    v5 = v4 with the flop solved by GTOpen on the GPU; v6 = v5 with real bet sizes put into the GTOpen tree."""
     solver = SolverClient() if own_solver and name != "v1" else None
-    return Ovb3Agent(seed=seed, use_solver=name != "v1", flop_ms=flop_ms if name in ("v3", "v4") else 0,
-                     carry=name == "v4", solver=solver)
+    return Ovb3Agent(seed=seed, use_solver=name != "v1", flop_ms=flop_ms if name in ("v3", "v4", "v5", "v6") else 0,
+                     carry=name in ("v4", "v5", "v6"), solver=solver,
+                     flop_solver=gto_client() if name in ("v5", "v6") else None, flop_fit=name == "v6")
 
 
 def card_str(cards) -> str:

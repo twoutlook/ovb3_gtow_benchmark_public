@@ -361,11 +361,16 @@ class Ovb3Agent:
     _shared_solver: SolverClient | None = None
 
     def __init__(self, samples: int = 900, seed: int | None = None, use_solver: bool = True, preflop: str | None = None,
-                 flop_ms: int = 0, carry: bool = False, solver: SolverClient | None = None):
+                 flop_ms: int = 0, carry: bool = False, solver: SolverClient | None = None,
+                 flop_solver: SolverClient | None = None, flop_fit: bool = False):
         """`preflop`: path of a solved preflop strategy file; without it the built-in charts are used.
         `flop_ms`: time budget for solving the flop in real time (v3); 0 keeps the flop rules of v1.
         `carry`: solve the turn and river with the ranges that the flop solution leads to (v4).
-        `solver`: a solver process of its own instead of the shared one."""
+        `solver`: a solver process of its own instead of the shared one.
+        `flop_solver`: another engine for the flop tree (v5: GTOpen on the GPU); a bet size that is not in its tree
+        goes to the normal solver, which adds the size and solves again."""
+        self._flop_fit = flop_fit  # v6: a real bet that is not in the flop tree is put into it and solved
+        self._flop_solver = flop_solver if flop_solver is not None and flop_solver.available else None
         self._flop_ms = flop_ms if use_solver else 0
         self._carry = carry and self._flop_ms > 0
         self._carried = {}  # (hole, flop and turn cards, actions before the turn) -> ranges at the start of the turn
@@ -375,7 +380,7 @@ class Ovb3Agent:
         self._book = PreflopBook(preflop) if preflop else None
         self.stats = {"solved": 0, "solver_errors": 0, "solve_ms": 0, "last_error": None, "book": 0, "book_miss": 0,
                       "flop_solved": 0, "flop_ms": 0, "flop_errors": 0, "flop_expl": 0.0,
-                      "carry": 0, "carry_ms": 0, "carry_miss": 0}
+                      "carry": 0, "carry_ms": 0, "carry_miss": 0, "gto": 0, "gto_fallback": 0}
         if use_solver and solver is not None:
             self._solver = solver if solver.available else None
         elif use_solver:
@@ -667,7 +672,7 @@ class Ovb3Agent:
             if len(self._carried) > 50:
                 self._carried.clear()
             try:
-                reply = self._solver.request({**self._spot(ctx, 1, 2), "ranges": True})
+                reply = self._flop_request({**self._spot(ctx, 1, 2), "ranges": True})
                 self.stats["carry_ms"] += reply["solve_ms"]
                 held = "".join(RANKS[c >> 2] + SUITS[c & 3] for c in sorted(ctx.hole))
                 ranges = []
@@ -691,6 +696,20 @@ class Ovb3Agent:
                 self.stats["last_error"] = f"carry: {e}"
         return self._carried[key]
 
+    def _flop_request(self, spot: dict) -> dict:
+        """Flop tree request: the flop engine if there is one and the real line is in its tree, else the normal solver."""
+        if self._flop_solver is not None:
+            try:
+                # 45 s at most here: if the line turns out to be off-tree, the normal solver still needs its own time
+                reply = self._flop_solver.request({**spot, "max_ms": min(spot.get("max_ms") or 45000, 45000), "fit_sizes": self._flop_fit})
+                if not reply.get("translated"):
+                    self.stats["gto"] += 1
+                    return reply
+            except Exception as e:
+                self.stats["last_error"] = f"flop engine: {e}"
+            self.stats["gto_fallback"] += 1
+        return self._solver.request(spot)
+
     def _solve(self, ctx: "_Context", root: int = 2) -> ActRequest:
         """Solve from the start of street `root` (1 = flop, 2 = turn) with the real action history;
         sample hero's strategy. The flop tree is coarse so that it fits the time budget."""
@@ -700,7 +719,7 @@ class Ovb3Agent:
             ranges = self._carried_ranges(ctx)
             if ranges:
                 spot["oop"], spot["ip"] = ranges
-        reply = self._solver.request(spot)
+        reply = self._flop_request(spot) if root == 1 else self._solver.request(spot)
         if root == 1:
             self.stats["flop_solved"] += 1
             self.stats["flop_ms"] += reply["solve_ms"]
